@@ -1,0 +1,46 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      # The tag already exists on a tag push, so `rake release` never pushes one.
+      contents: read
+      # Lets the job request the OIDC token that RubyGems trusted publishing exchanges for a short-lived API key.
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        with:
+          ruby-version: '4.0'
+          bundler-cache: false
+      - name: Install dependencies
+        run: bundle install
+        env:
+          BUNDLE_FROZEN: "true"
+      - name: Check the tag matches Sbom::VERSION
+        run: |
+          expected="v$(ruby -Ilib -e 'require "sbom/version"; print Sbom::VERSION')"
+          if [ "$GITHUB_REF_NAME" != "$expected" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match lib/sbom/version.rb ($expected)"
+            exit 1
+          fi
+      - name: Run the default task
+        run: bundle exec rake
+      # release-gem fetches every ref, and a submodule commit pinned by an old commit can be gone upstream.
+      - name: Keep the tag fetch out of the submodules
+        run: git config --local fetch.recurseSubmodules false
+      - name: Publish to RubyGems
+        uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1.5.0
