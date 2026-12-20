@@ -30,13 +30,20 @@ module Sbom
 
       def descend
         @depth += 1
-        raise ParserError, "YAML nested deeper than #{MAX_DEPTH} levels" if @depth > MAX_DEPTH
+        raise ParserError, TOO_DEEP if @depth > MAX_DEPTH
       end
     end
+
+    TOO_DEEP = "YAML nested deeper than #{MAX_DEPTH} levels".freeze
 
     def self.safe_load(content)
       Psych::Parser.new(DepthHandler.new).parse(content)
       YAML.safe_load(content)
+    rescue Psych::SyntaxError => e
+      # libyaml's scanner reads ahead and can hit its own flow nesting limit before the handler sees level 101.
+      raise unless e.problem.to_s.include?("nesting depth")
+
+      raise ParserError, TOO_DEEP
     end
   end
 end
